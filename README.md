@@ -168,16 +168,62 @@ Expected output:
 
 ## Deployment
 
+### Prerequisites
+
+Before deploying to Midnight preprod, ensure you have:
+
+1. **Midnight Wallet** - Install the Midnight wallet extension or mobile app
+2. **Testnet tDUST** - Get testnet tokens from [Midnight Faucet](https://faucet.midnight.network)
+3. **Proof Server** - Running locally: `docker run -p 6300:6300 midnightntwrk/proof-server:latest midnight-proof-server -v`
+4. **Compiled Contract** - Run `npm run compile` in the contracts directory
+
+### Deployment Options
+
+#### Option 1: Midnight CLI (Recommended)
+
+```bash
+# Install Midnight CLI
+npm install -g @midnight-ntwrk/cli
+
+# Deploy to preprod
+midnight contract deploy \
+  --network preprod \
+  --contract-path ./managed/invoice_attestation \
+  --witnesses ./src/witnesses.ts
+```
+
+#### Option 2: Midnight Developer Portal
+
+1. Visit [Midnight Developer Portal](https://developer.midnight.network)
+2. Connect your Midnight wallet
+3. Upload the compiled contract from `managed/invoice_attestation/`
+4. Configure deployment parameters
+5. Execute deployment and record the contract address
+
+#### Option 3: Programmatic Deployment
+
+The `src/deploy.ts` file provides a template for programmatic deployment using the Midnight SDK. You'll need to implement the actual deployment logic based on your wallet setup.
+
+### Post-Deployment Steps
+
+After successful deployment:
+
+1. **Record the contract address** - Save it for future reference
+2. **Update README.md** - Add the contract address to the "Preprod contract address" section
+3. **Configure frontend** - Add `CONTRACT_ADDRESS=<your_address>` to `frontend/.env.local`
+4. **Test contract** - Use the simulator test to verify functionality: `npm test`
+
 ### Preprod contract address
 
 ```
 <address will appear here after deployment>
 ```
 
-### Deploy script
+### Deployment Script
 
 ```bash
-# Coming in Step 2 of development
+# View deployment guide
+npm run deploy
 ```
 
 ---

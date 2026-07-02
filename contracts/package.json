@@ -8,6 +8,7 @@
     "compile": "compact compile src/invoice_attestation.compact managed/invoice_attestation",
     "compile:check": "compact check src/invoice_attestation.compact",
     "test": "tsx src/test-simulator.ts",
+    "deploy": "tsx src/deploy.ts",
     "clean": "rm -rf managed"
   },
   "dependencies": {
