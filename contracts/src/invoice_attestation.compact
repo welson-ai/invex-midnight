@@ -1,0 +1,192 @@
+// Invex Confidential — Invoice Attestation Contract
+// Midnight Network (Compact 0.31+)
+//
+// Proves invoice properties (amount band, buyer verified, age) via ZK proof
+// without ever putting raw invoice data on-chain.
+//
+// Privacy model:
+//   PRIVATE (never leaves the client):  exact amount, invoice ID, buyer ID, days-old
+//   PUBLIC (written to ledger):         amount band (0–4), buyerVerified, ageOk,
+//                                       nullifier (opaque), attestationId
+
+pragma language_version >= 0.22;
+
+import CompactStandardLibrary;
+
+// ─── Types ────────────────────────────────────────────────────────────────────
+
+// On-chain attestation record.  Contains only proof outputs — no raw invoice data.
+export struct AttestationRecord {
+  amountBand:    Uint<8>,    // 0–4: which KES bracket the invoice falls in
+  buyerVerified: Boolean,    // buyer hash is on the admin-managed allowlist
+  ageOk:         Boolean,    // invoice is at least 1 day old
+  active:        Boolean,    // true = open for financing; false = funded/closed
+}
+
+// ─── Ledger state ─────────────────────────────────────────────────────────────
+
+// Admin public key — set once at deployment, immutable thereafter.
+export sealed ledger admin: Bytes<32>;
+
+// Buyer allowlist: SHA-256(registrationId) → present means verified.
+// The buyer's real identity never appears on-chain; only its hash does.
+export ledger verifiedBuyers: Set<Bytes<32>>;
+
+// Nullifier registry: an attested invoice plants a nullifier here so it
+// cannot be submitted a second time (double-financing prevention).
+export ledger nullifiers: Set<Bytes<32>>;
+
+// Attestation records indexed by attestationId.
+export ledger attestations: Map<Bytes<32>, AttestationRecord>;
+
+// ─── Witnesses (private off-chain inputs) ─────────────────────────────────────
+
+witness localSecretKey(): Bytes<32>;
+witness getInvoiceAmount(): Uint<64>;    // exact KES minor-unit amount (NEVER disclosed)
+witness getInvoiceId(): Bytes<32>;       // internal invoice identifier   (NEVER disclosed)
+witness getBuyerIdHash(): Bytes<32>;     // SHA-256(buyerRegistrationId)  (disclosed only as hash)
+witness getIssuedDaysAgo(): Uint<64>;    // days since invoice issued      (only ≥1 result disclosed)
+
+// ─── Pure helper circuits ─────────────────────────────────────────────────────
+
+// Derive a stable, domain-separated public key from the caller's secret key.
+// Using a domain prefix prevents cross-contract key reuse.
+export pure circuit callerPk(sk: Bytes<32>): Bytes<32> {
+  return persistentHash<Vector<2, Bytes<32>>>([pad(32, "invex:pk:v1"), sk]);
+}
+
+// Return true iff `amount` falls inside the claimed `band`.
+//
+// Amount units: KES minor units (100 units = 1 KES).
+//
+//   Band 0 :        amount ≤ 100 000   →  KES 0 – 1 000
+//   Band 1 :        amount ≤ 500 000   →  KES 1 001 – 5 000
+//   Band 2 :        amount ≤ 2 500 000 →  KES 5 001 – 25 000
+//   Band 3 :        amount ≤ 10 000 000→  KES 25 001 – 100 000
+//   Band 4 :        amount > 10 000 000→  KES 100 001+
+//
+// The proof guarantees the amount is in-band without revealing the exact figure.
+pure circuit checkBand(amount: Uint<64>, band: Uint<8>): Boolean {
+  const b0 = (band == 0) && (amount <= 100000);
+  const b1 = (band == 1) && (amount > 100000)   && (amount <= 500000);
+  const b2 = (band == 2) && (amount > 500000)   && (amount <= 2500000);
+  const b3 = (band == 3) && (amount > 2500000)  && (amount <= 10000000);
+  const b4 = (band == 4) && (amount > 10000000);
+  return b0 || b1 || b2 || b3 || b4;
+}
+
+// ─── Constructor ──────────────────────────────────────────────────────────────
+
+constructor() {
+  // Deployer's public key becomes the immutable admin.
+  admin = disclose(callerPk(localSecretKey()));
+}
+
+// ─── Admin circuits ───────────────────────────────────────────────────────────
+
+// Add a buyer to the verified allowlist.
+// `buyerHash` must be SHA-256(buyerRegistrationId), computed off-chain.
+export circuit addVerifiedBuyer(buyerHash: Bytes<32>): [] {
+  assert(disclose(callerPk(localSecretKey()) == admin), "Not admin");
+  verifiedBuyers.insert(disclose(buyerHash));
+}
+
+// Remove a buyer from the verified allowlist.
+export circuit removeVerifiedBuyer(buyerHash: Bytes<32>): [] {
+  assert(disclose(callerPk(localSecretKey()) == admin), "Not admin");
+  verifiedBuyers.remove(disclose(buyerHash));
+}
+
+// ─── SME circuit ──────────────────────────────────────────────────────────────
+
+// Submit an invoice for confidential attestation.
+//
+// The caller provides `claimedBand` (0–4) as a private circuit input.
+// All other invoice data is provided via witnesses (also private).
+//
+// Private inputs (never touch the public ledger):
+//   amount         exact KES minor-unit amount
+//   invoiceId      internal invoice identifier
+//   buyerIdHash    SHA-256(buyerRegistrationId)
+//   issuedDaysAgo  days since the invoice was issued
+//
+// Public outputs written to the ledger (what financiers see):
+//   amountBand      which KES bracket (0–4)
+//   buyerVerified   buyer hash is on the allowlist
+//   ageOk           invoice is at least 1 day old
+//   nullifier       unique opaque marker (prevents double-financing)
+//   attestationId   returned to the SME for dashboard display
+//
+// The ZK proof guarantees all claims are true without revealing any raw data.
+export circuit attestInvoice(claimedBand: Uint<8>): Bytes<32> {
+
+  // 1. Load private invoice data from witnesses
+  const amount    = getInvoiceAmount();
+  const invoiceId = getInvoiceId();
+  const buyerHash = getBuyerIdHash();
+  const daysAgo   = getIssuedDaysAgo();
+
+  // 2. Compute nullifier: H(invoiceId ‖ domain separator).
+  //    Opaque on-chain — links to nothing without the private invoiceId.
+  const discNull = disclose(
+    persistentHash<Vector<2, Bytes<32>>>([invoiceId, pad(32, "invex:null:v1")])
+  );
+
+  // 3. Double-financing guard: reject if this invoice was already attested.
+  assert(!nullifiers.member(discNull), "Invoice already attested");
+
+  // 4. Range proof: verify amount ∈ claimedBand.
+  //    `amount` is private; only the band (0–4) is disclosed.
+  assert(disclose(checkBand(amount, claimedBand)), "Amount not in claimed band");
+
+  // 5. Buyer allowlist check.
+  //    The buyer's actual ID stays private; only its hash and presence are revealed.
+  const buyerOk = verifiedBuyers.member(disclose(buyerHash));
+
+  // 6. Invoice age check.
+  //    The exact age stays private; only the ≥1-day result is disclosed.
+  const ageOk = disclose(daysAgo >= 1);
+
+  // 7. Derive attestation ID: H(smePk ‖ nullifier).
+  //    Unique per SME per invoice; links to nothing without the private key.
+  const discId = disclose(
+    persistentHash<Vector<2, Bytes<32>>>([callerPk(localSecretKey()), discNull])
+  );
+
+  // 8. Write proof record to public ledger.
+  //    A financier reads this and sees a band, two flags, and an active status —
+  //    nothing more.
+  attestations.insert(discId, AttestationRecord {
+    amountBand:    disclose(claimedBand),
+    buyerVerified: buyerOk,
+    ageOk:         ageOk,
+    active:        true,
+  });
+
+  // 9. Seal the nullifier — this invoice can never be attested again.
+  nullifiers.insert(discNull);
+
+  return discId;
+}
+
+// ─── Financier circuit ────────────────────────────────────────────────────────
+
+// Close an attestation once it has been funded.
+//
+// Calling this marks the attestation `active = false`, preventing a second
+// financier from committing funds against the same proof.
+//
+// In production this would be gated behind proof of payment from the
+// Stellar settlement layer; for the MVP it is open to any caller.
+export circuit closeAttestation(attestId: Bytes<32>): [] {
+  const discId = disclose(attestId);
+  assert(attestations.member(discId), "Attestation not found");
+  const rec = attestations.lookup(discId);
+  assert(rec.active, "Attestation already closed");
+  attestations.insert(discId, AttestationRecord {
+    amountBand:    rec.amountBand,
+    buyerVerified: rec.buyerVerified,
+    ageOk:         rec.ageOk,
+    active:        false,
+  });
+}

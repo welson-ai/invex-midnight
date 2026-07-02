@@ -1,0 +1,25 @@
+{
+  "name": "invex-confidential-contracts",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Invex Confidential — Midnight Compact smart contracts for ZK invoice attestation",
+  "scripts": {
+    "compile": "compact compile src/invoice_attestation.compact managed/invoice_attestation",
+    "compile:check": "compact check src/invoice_attestation.compact",
+    "test": "tsx src/test-simulator.ts",
+    "clean": "rm -rf managed"
+  },
+  "dependencies": {
+    "@midnight-ntwrk/compact-runtime": "0.16.0",
+    "@midnight-ntwrk/midnight-js-network-id": "4.1.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.7.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
