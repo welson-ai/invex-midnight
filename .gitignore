@@ -1,0 +1,22 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Midnight — generated ZK artifacts (regenerate with `npm run compile`)
+contracts/managed/
+
+# Next.js
+frontend/.next/
+frontend/out/
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# OS
+.DS_Store
+
+# Build output
+dist/
+*.tsbuildinfo
