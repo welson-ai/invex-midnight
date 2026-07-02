@@ -172,43 +172,58 @@ Expected output:
 
 Before deploying to Midnight preprod, ensure you have:
 
-1. **Midnight Wallet** - Install the Midnight wallet extension or mobile app
-2. **Testnet tDUST** - Get testnet tokens from [Midnight Faucet](https://faucet.midnight.network)
+1. **Lace Wallet** - Install Lace wallet extension or mobile app for Midnight
+2. **Unshielded tDUST** - Get testnet tokens and ensure they are unshielded (not protected/shielded)
 3. **Proof Server** - Running locally: `docker run -p 6300:6300 midnightntwrk/proof-server:latest midnight-proof-server -v`
 4. **Compiled Contract** - Run `npm run compile` in the contracts directory
 
+### Lace Wallet Setup
+
+1. **Install Lace** - Download from [Lace Wallet](https://lace.io) for Midnight network
+2. **Configure for Preprod** - Set network to Midnight preprod in wallet settings
+3. **Get Testnet Funds** - Request tDUST from Midnight community channels or faucet
+4. **Verify Unshielded** - Ensure funds are unshielded (not in shielded/protected state)
+
 ### Deployment Options
 
-#### Option 1: Midnight CLI (Recommended)
+#### Option 1: Midnight CLI with Lace (Recommended)
 
 ```bash
 # Install Midnight CLI
 npm install -g @midnight-ntwrk/cli
 
-# Deploy to preprod
+# Deploy to preprod with Lace wallet
 midnight contract deploy \
   --network preprod \
+  --wallet lace \
   --contract-path ./managed/invoice_attestation \
   --witnesses ./src/witnesses.ts
 ```
 
-#### Option 2: Midnight Developer Portal
+#### Option 2: Midnight Developer Portal with Lace
 
 1. Visit [Midnight Developer Portal](https://developer.midnight.network)
-2. Connect your Midnight wallet
+2. Connect your Lace wallet (ensure preprod network)
 3. Upload the compiled contract from `managed/invoice_attestation/`
 4. Configure deployment parameters
-5. Execute deployment and record the contract address
+5. Execute deployment from Lace wallet and record the contract address
 
 #### Option 3: Programmatic Deployment
 
-The `src/deploy.ts` file provides a template for programmatic deployment using the Midnight SDK. You'll need to implement the actual deployment logic based on your wallet setup.
+The `src/deploy.ts` file provides a template for programmatic deployment using the Midnight SDK with Lace integration.
+
+### Important Lace Wallet Notes
+
+- **Unshielded Funds Only**: Deployment requires unshielded tDUST. Shielded funds cannot be used for contract deployment.
+- **Network Selection**: Ensure Lace is connected to Midnight preprod (not mainnet or devnet)
+- **Sufficient Balance**: Minimum 1000+ tDUST recommended for deployment fees
+- **Gas Fees**: Deployment will consume tDUST for transaction fees
 
 ### Post-Deployment Steps
 
 After successful deployment:
 
-1. **Record the contract address** - Save it for future reference
+1. **Record the contract address** - Save it from Lace wallet or CLI output
 2. **Update README.md** - Add the contract address to the "Preprod contract address" section
 3. **Configure frontend** - Add `CONTRACT_ADDRESS=<your_address>` to `frontend/.env.local`
 4. **Test contract** - Use the simulator test to verify functionality: `npm test`
@@ -222,7 +237,7 @@ After successful deployment:
 ### Deployment Script
 
 ```bash
-# View deployment guide
+# View Lace-specific deployment guide
 npm run deploy
 ```
 
